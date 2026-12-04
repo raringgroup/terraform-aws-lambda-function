@@ -11,3 +11,6 @@ Modifications by Raring Group LLC (relative to terraform-aws-lambda-function 0.1
 - Replaced the cloudposse/cloudwatch-logs/aws module with a native aws_cloudwatch_log_group resource; rewrote iam-role.tf; added _data.tf.
 - Added the role_name, lambda_role_source_policy_documents and file_system_config variables, plus function_name, role_arn and role_name outputs.
 - Implemented `ignore_external_function_updates` with two resources (`aws_lambda_function.this` and `aws_lambda_function.external`), selected by count.
+- Added, aligned with upstream terraform-aws-lambda-function v0.6.1: dead_letter_config_target_arn, ephemeral_storage_size, invoke_function_permissions, permissions_boundary, custom_iam_policy_arns, inline_iam_policy and iam_policy_description inputs, and the cloudwatch_log_group_name output.
+- Fixed the inverted vpc_config and tracing_config_mode conditions for the VPC access and X-Ray policy attachments, applied the context tags to the function, made lambda_at_edge trust both principals and publish, and corrected the Invoke ARN description.
+- Removed the unused cloudwatch_event_rules, cloudwatch_log_subscription_filters, event_source_mappings and sns_subscriptions variables; raised the AWS provider minimum to 4.8.0 (first version with the Lambda ephemeral_storage block).

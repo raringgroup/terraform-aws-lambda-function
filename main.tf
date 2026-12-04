@@ -36,8 +36,21 @@ resource "aws_cloudwatch_log_group" "this" {
 # declared twice and exactly one of the two is created. The two blocks must carry the same arguments.
 # `aws_lambda_function.this` keeps its address so existing users see no state change.
 resource "aws_lambda_function" "this" {
-  count      = local.enabled && !var.ignore_external_function_updates ? 1 : 0
-  depends_on = [aws_cloudwatch_log_group.this]
+  count = local.enabled && !var.ignore_external_function_updates ? 1 : 0
+
+  # The function must be created only after the execution role has all of its permissions.
+  # Otherwise CreateFunction for a VPC-attached function fails with "The provided execution role
+  # does not have permissions to call CreateNetworkInterface on EC2", which the provider retries for a long time.
+  depends_on = [
+    aws_cloudwatch_log_group.this,
+    aws_iam_role_policy_attachment.this,
+    aws_iam_role_policy_attachment.ssm,
+    aws_iam_role_policy_attachment.cloudwatch_insights,
+    aws_iam_role_policy_attachment.vpc_access,
+    aws_iam_role_policy_attachment.xray,
+    aws_iam_role_policy_attachment.custom,
+    aws_iam_role_policy.inline,
+  ]
 
   architectures                  = var.architectures
   description                    = var.description
@@ -49,7 +62,7 @@ resource "aws_lambda_function" "this" {
   layers                         = var.layers
   memory_size                    = var.memory_size
   package_type                   = var.package_type
-  publish                        = var.publish
+  publish                        = var.lambda_at_edge ? true : var.publish
   reserved_concurrent_executions = var.reserved_concurrent_executions
   role                           = aws_iam_role.this[0].arn
   runtime                        = var.runtime
@@ -57,8 +70,22 @@ resource "aws_lambda_function" "this" {
   s3_key                         = var.s3_key
   s3_object_version              = var.s3_object_version
   source_code_hash               = var.source_code_hash
-  tags                           = var.tags
+  tags                           = module.context.tags
   timeout                        = var.timeout
+
+  dynamic "dead_letter_config" {
+    for_each = var.dead_letter_config_target_arn != null ? [var.dead_letter_config_target_arn] : []
+    content {
+      target_arn = dead_letter_config.value
+    }
+  }
+
+  dynamic "ephemeral_storage" {
+    for_each = var.ephemeral_storage_size != null ? [var.ephemeral_storage_size] : []
+    content {
+      size = ephemeral_storage.value
+    }
+  }
 
   dynamic "environment" {
     for_each = var.lambda_environment != null ? [var.lambda_environment] : []
@@ -101,8 +128,21 @@ resource "aws_lambda_function" "this" {
 }
 
 resource "aws_lambda_function" "external" {
-  count      = local.enabled && var.ignore_external_function_updates ? 1 : 0
-  depends_on = [aws_cloudwatch_log_group.this]
+  count = local.enabled && var.ignore_external_function_updates ? 1 : 0
+
+  # The function must be created only after the execution role has all of its permissions.
+  # Otherwise CreateFunction for a VPC-attached function fails with "The provided execution role
+  # does not have permissions to call CreateNetworkInterface on EC2", which the provider retries for a long time.
+  depends_on = [
+    aws_cloudwatch_log_group.this,
+    aws_iam_role_policy_attachment.this,
+    aws_iam_role_policy_attachment.ssm,
+    aws_iam_role_policy_attachment.cloudwatch_insights,
+    aws_iam_role_policy_attachment.vpc_access,
+    aws_iam_role_policy_attachment.xray,
+    aws_iam_role_policy_attachment.custom,
+    aws_iam_role_policy.inline,
+  ]
 
   architectures                  = var.architectures
   description                    = var.description
@@ -114,7 +154,7 @@ resource "aws_lambda_function" "external" {
   layers                         = var.layers
   memory_size                    = var.memory_size
   package_type                   = var.package_type
-  publish                        = var.publish
+  publish                        = var.lambda_at_edge ? true : var.publish
   reserved_concurrent_executions = var.reserved_concurrent_executions
   role                           = aws_iam_role.this[0].arn
   runtime                        = var.runtime
@@ -122,8 +162,22 @@ resource "aws_lambda_function" "external" {
   s3_key                         = var.s3_key
   s3_object_version              = var.s3_object_version
   source_code_hash               = var.source_code_hash
-  tags                           = var.tags
+  tags                           = module.context.tags
   timeout                        = var.timeout
+
+  dynamic "dead_letter_config" {
+    for_each = var.dead_letter_config_target_arn != null ? [var.dead_letter_config_target_arn] : []
+    content {
+      target_arn = dead_letter_config.value
+    }
+  }
+
+  dynamic "ephemeral_storage" {
+    for_each = var.ephemeral_storage_size != null ? [var.ephemeral_storage_size] : []
+    content {
+      size = ephemeral_storage.value
+    }
+  }
 
   dynamic "environment" {
     for_each = var.lambda_environment != null ? [var.lambda_environment] : []

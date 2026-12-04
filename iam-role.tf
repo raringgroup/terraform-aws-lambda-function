@@ -21,7 +21,7 @@
 # Base IAM Assume Role
 #--------------------------------------------------
 locals {
-  service_principal_identifiers = var.lambda_at_edge ? ["edgelambda.amazonaws.com"] : ["lambda.amazonaws.com"]
+  service_principal_identifiers = concat(["lambda.amazonaws.com"], var.lambda_at_edge ? ["edgelambda.amazonaws.com"] : [])
   role_name                     = var.role_name == "" ? "${var.function_name}-${local.region}" : var.role_name
 }
 
@@ -38,10 +38,11 @@ data "aws_iam_policy_document" "assume_role_policy" {
 }
 
 resource "aws_iam_role" "this" {
-  count              = local.enabled ? 1 : 0
-  name               = local.role_name
-  assume_role_policy = data.aws_iam_policy_document.assume_role_policy[0].json
-  tags               = module.context.tags
+  count                = local.enabled ? 1 : 0
+  name                 = local.role_name
+  assume_role_policy   = data.aws_iam_policy_document.assume_role_policy[0].json
+  permissions_boundary = var.permissions_boundary != "" ? var.permissions_boundary : null
+  tags                 = module.context.tags
 }
 
 
@@ -101,7 +102,7 @@ data "aws_iam_policy_document" "ssm" {
 resource "aws_iam_policy" "ssm" {
   count = try((local.enabled && var.ssm_parameter_names != null && length(var.ssm_parameter_names) > 0), false) ? 1 : 0
 
-  description = "Provides minimum SSM read permissions."
+  description = var.iam_policy_description
   name        = "${local.role_name}-ssm-policy"
   policy      = data.aws_iam_policy_document.ssm[count.index].json
   tags        = module.context.tags
@@ -125,15 +126,34 @@ resource "aws_iam_role_policy_attachment" "cloudwatch_insights" {
 }
 
 resource "aws_iam_role_policy_attachment" "vpc_access" {
-  count = local.enabled && var.vpc_config == null ? 1 : 0
+  count = local.enabled && var.vpc_config != null ? 1 : 0
 
   policy_arn = "${local.arn_prefix}:iam::aws:policy/service-role/AWSLambdaVPCAccessExecutionRole"
   role       = aws_iam_role.this[0].name
 }
 
 resource "aws_iam_role_policy_attachment" "xray" {
-  count = local.enabled && var.tracing_config_mode == null ? 1 : 0
+  count = local.enabled && var.tracing_config_mode != null ? 1 : 0
 
   policy_arn = "${local.arn_prefix}:iam::aws:policy/AWSXRayDaemonWriteAccess"
   role       = aws_iam_role.this[0].name
+}
+
+
+#--------------------------------------------------
+# Custom and inline policies
+#--------------------------------------------------
+resource "aws_iam_role_policy_attachment" "custom" {
+  for_each = local.enabled ? { for i, arn in var.custom_iam_policy_arns : i => arn } : {}
+
+  policy_arn = each.value
+  role       = aws_iam_role.this[0].name
+}
+
+resource "aws_iam_role_policy" "inline" {
+  count = local.enabled && var.inline_iam_policy != null ? 1 : 0
+
+  name   = "${local.role_name}-inline-policy"
+  role   = aws_iam_role.this[0].name
+  policy = var.inline_iam_policy
 }
