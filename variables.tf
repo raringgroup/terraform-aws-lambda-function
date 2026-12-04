@@ -1,3 +1,22 @@
+## ----------------------------------------------------------------------------
+## Copyright 2026 Raring Group LLC
+## Copyright 2021-2022 Cloud Posse, LLC
+##
+## Licensed under the Apache License, Version 2.0 (the "License");
+## you may not use this file except in compliance with the License.
+## You may obtain a copy of the License at
+##
+##     http://www.apache.org/licenses/LICENSE-2.0
+##
+## Unless required by applicable law or agreed to in writing, software
+## distributed under the License is distributed on an "AS IS" BASIS,
+## WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+## See the License for the specific language governing permissions and
+## limitations under the License.
+##
+## Modified from upstream terraform-aws-lambda-function (https://github.com/cloudposse/terraform-aws-lambda-function) by Raring Group LLC.
+## ----------------------------------------------------------------------------
+
 variable "architectures" {
   description = <<EOF
     Instruction set architecture for your Lambda function. Valid values are ["x86_64"] and ["arm64"].
@@ -5,12 +24,6 @@ variable "architectures" {
   EOF
   type        = list(string)
   default     = null
-}
-
-variable "cloudwatch_event_rules" {
-  description = "Creates EventBridge (CloudWatch Events) rules for invoking the Lambda Function along with the required permissions."
-  type        = map(any)
-  default     = {}
 }
 
 variable "cloudwatch_lambda_insights_enabled" {
@@ -35,12 +48,6 @@ variable "cloudwatch_logs_kms_key_arn" {
   default     = null
 }
 
-variable "cloudwatch_log_subscription_filters" {
-  description = "CloudWatch Logs subscription filter resources. Currently supports only Lambda functions as destinations."
-  default     = {}
-  type        = map(any)
-}
-
 variable "description" {
   description = "Description of what the Lambda Function does."
   default     = null
@@ -55,15 +62,6 @@ variable "lambda_environment" {
   })
 }
 
-variable "event_source_mappings" {
-  description = <<EOF
-  Creates event source mappings to allow the Lambda function to get events from Kinesis, DynamoDB and SQS. The IAM role
-  of this Lambda function will be enhanced with necessary minimum permissions to get those events.
-  EOF
-  default     = {}
-  type        = any
-}
-
 variable "filename" {
   description = "The path to the function's deployment package within the local filesystem. If defined, The s3_-prefixed options and image_uri cannot be used."
   default     = null
@@ -75,11 +73,14 @@ variable "function_name" {
   type        = string
 }
 
-
 variable "ignore_external_function_updates" {
   description = <<EOF
-  Ignore updates to the Lambda Function executed externally to the Terraform lifecycle. Set this to `true` if you're
-  using CodeDeploy, aws CLI or other external tools to update the Lambda Function code."
+  Ignore changes to the function code made outside Terraform (console, AWS CLI, CodeDeploy or an application pipeline).
+  When `true`, the function is created as `aws_lambda_function.external` with `ignore_changes` on `filename`,
+  `source_code_hash`, `s3_bucket`, `s3_key`, `s3_object_version` and `image_uri`, so `filename` (or the S3 / image
+  source) is used only when the function is first created and later code changes are neither detected nor reverted.
+  When `false` (the default), the function is `aws_lambda_function.this` and Terraform manages the code.
+  Changing this value on a deployed function destroys and recreates the function, so set it when you first create it.
   EOF
   default     = false
   type        = bool
@@ -190,12 +191,6 @@ variable "s3_object_version" {
   type        = string
 }
 
-variable "sns_subscriptions" {
-  description = "Creates subscriptions to SNS topics which trigger the Lambda Function. Required Lambda invocation permissions will be generated."
-  default     = {}
-  type        = map(any)
-}
-
 variable "source_code_hash" {
   description = <<EOF
   Used to trigger updates. Must be set to a base64-encoded SHA256 hash of the package file specified with either
@@ -256,4 +251,60 @@ variable "file_system_config" {
     local_mount_path = string
     arn              = string
   })
+}
+
+variable "dead_letter_config_target_arn" {
+  description = <<EOF
+  ARN of an SNS topic or SQS queue to notify when an invocation fails. If this option is used, the function's IAM role
+  must be granted suitable access to write to the target object, which means allowing either the sns:Publish or
+  sqs:SendMessage action on this ARN, depending on which service is targeted.
+  EOF
+  default     = null
+  type        = string
+}
+
+variable "ephemeral_storage_size" {
+  description = <<EOF
+  The size of the Lambda function ephemeral storage (/tmp) in MB.
+  The minimum supported value is 512 MB and the maximum is 10240 MB. When null, the AWS default is used.
+  EOF
+  default     = null
+  type        = number
+}
+
+variable "invoke_function_permissions" {
+  description = <<EOF
+  Defines which external source(s) can invoke this function (action `lambda:InvokeFunction`). Attributes map to those of
+  [aws_lambda_permission](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/lambda_permission).
+  Only `principal` and `source_arn` are exposed; declare more complex permissions outside of this module.
+  EOF
+  default     = []
+  type = list(object({
+    principal  = string
+    source_arn = string
+  }))
+}
+
+variable "permissions_boundary" {
+  description = "ARN of the policy that is used to set the permissions boundary for the Lambda IAM role. Empty or null for none."
+  default     = ""
+  type        = string
+}
+
+variable "custom_iam_policy_arns" {
+  description = "ARNs of custom IAM policies to attach to the Lambda IAM role."
+  default     = []
+  type        = set(string)
+}
+
+variable "inline_iam_policy" {
+  description = "Inline IAM policy document (JSON) to attach to the Lambda IAM role. Null for none."
+  default     = null
+  type        = string
+}
+
+variable "iam_policy_description" {
+  description = "Description of the SSM read IAM policy created when `ssm_parameter_names` is set."
+  default     = "Provides minimum SSM read permissions."
+  type        = string
 }

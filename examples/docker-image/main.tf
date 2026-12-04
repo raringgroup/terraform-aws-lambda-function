@@ -1,6 +1,26 @@
+## ----------------------------------------------------------------------------
+## Copyright 2026 Raring Group LLC
+##
+## Licensed under the Apache License, Version 2.0 (the "License");
+## you may not use this file except in compliance with the License.
+## You may obtain a copy of the License at
+##
+##     http://www.apache.org/licenses/LICENSE-2.0
+##
+## Unless required by applicable law or agreed to in writing, software
+## distributed under the License is distributed on an "AS IS" BASIS,
+## WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+## See the License for the specific language governing permissions and
+## limitations under the License.
+## ----------------------------------------------------------------------------
+##
+##  examples/docker-image/main.tf
+##
+##  Resources created by this module.
+## ----------------------------------------------------------------------------
+
 module "label" {
-  source     = "cloudposse/label/null"
-  version    = "0.25.0"
+  source     = "git::https://github.com/raringgroup/terraform-null-context.git?ref=v1.0.0"
   attributes = [var.function_name]
 
   context = module.context.self
@@ -22,7 +42,7 @@ resource "time_sleep" "wait_15_seconds" {
   create_duration = "15s"
 }
 
-# Cloud Posse does NOT recommend building and pushing images to ECR via Terraform code. This is a job for your CI/CD
+# Building and pushing images to ECR via Terraform code is NOT recommended. This is a job for your CI/CD
 # pipeline. It is only done here for convenience and so that the example can be run locally.
 data "aws_region" "this" { count = module.context.enabled ? 1 : 0 }
 data "aws_caller_identity" "this" { count = module.context.enabled ? 1 : 0 }
