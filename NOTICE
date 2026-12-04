@@ -10,3 +10,4 @@ Modifications by Raring Group LLC (relative to terraform-aws-lambda-function 0.1
 - Replaced the Cloud Posse null-label context with the Raring Group context module (terraform-null-context).
 - Replaced the cloudposse/cloudwatch-logs/aws module with a native aws_cloudwatch_log_group resource; rewrote iam-role.tf; added _data.tf.
 - Added the role_name, lambda_role_source_policy_documents and file_system_config variables, plus function_name, role_arn and role_name outputs.
+- Implemented `ignore_external_function_updates` with two resources (`aws_lambda_function.this` and `aws_lambda_function.external`), selected by count.

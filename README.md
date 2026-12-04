@@ -25,8 +25,40 @@ See [`examples/`](examples/) for complete, runnable configurations:
 
 - [`examples/complete`](examples/complete) - complete example of using this module with a zip file.
 - [`examples/docker-image`](examples/docker-image) - example of deploying from a docker image.
+- [`examples/external-updates`](examples/external-updates) - placeholder zip with `ignore_external_function_updates = true`, code deployed outside Terraform.
 
-Automated tests of the complete example use [bats](https://github.com/bats-core/bats-core) and [Terratest](https://github.com/gruntwork-io/terratest) (which test and deploy the example on AWS); see [test](test).
+## Code updated outside Terraform
+
+By default Terraform manages the function code (`filename`, `source_code_hash`, `s3_*`, `image_uri`) and reverts code that was changed in the console, with the AWS CLI or by an application pipeline.
+
+Set `ignore_external_function_updates = true` to leave the code to those tools:
+
+```hcl
+module "lambda" {
+  source = "git::https://github.com/raringgroup/terraform-aws-lambda-function.git?ref=v0.1.0"
+
+  context = module.context.self
+
+  ignore_external_function_updates = true
+
+  filename      = "placeholder.zip" # used only when the function is first created
+  function_name = "my-function"
+  handler       = "handler.handler"
+  runtime       = "nodejs22.x"
+}
+```
+
+How it works: `lifecycle { ignore_changes }` cannot be conditional, so the module declares the function twice and creates exactly one of them.
+
+| `ignore_external_function_updates` | Resource | Code changes |
+|---|---|---|
+| `false` (default) | `aws_lambda_function.this` | Managed and reverted by Terraform |
+| `true` | `aws_lambda_function.external` | `filename`, `source_code_hash`, `s3_bucket`, `s3_key`, `s3_object_version` and `image_uri` are ignored after creation |
+
+- **Set it at first creation.** The two resources have different addresses, so changing the flag on a deployed function destroys the function and creates it again (new ARN history, event sources and permissions that reference the old function are affected). The module does not use `moved` blocks, because the move would be conditional.
+- **With the flag `true`, the `filename` (or S3 object, or image) is used only on first creation.** Use a placeholder package and deploy the real code from your pipeline, for example `aws lambda update-function-code --function-name <name> --zip-file fileb://app.zip`.
+- All other arguments (memory, timeout, environment, VPC, ...) are still managed by Terraform in both modes.
+- The outputs (`arn`, `invoke_arn`, `function_name`, `qualified_arn`) are the same in both modes.
 
 ## Makefile Targets
 
@@ -61,7 +93,7 @@ Available targets:
 
 | Name | Source | Version |
 |------|--------|---------|
-| <a name="module_context"></a> [context](#module\_context) | git::https://github.com/raringgroup/terraform-null-context.git | v0.1.0 |
+| <a name="module_context"></a> [context](#module\_context) | git::https://github.com/raringgroup/terraform-null-context.git | v1.0.0 |
 
 ### Resources
 
@@ -76,6 +108,7 @@ Available targets:
 | [aws_iam_role_policy_attachment.this](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/iam_role_policy_attachment) | resource |
 | [aws_iam_role_policy_attachment.vpc_access](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/iam_role_policy_attachment) | resource |
 | [aws_iam_role_policy_attachment.xray](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/iam_role_policy_attachment) | resource |
+| [aws_lambda_function.external](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/lambda_function) | resource |
 | [aws_lambda_function.this](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/lambda_function) | resource |
 | [aws_caller_identity.current](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/caller_identity) | data source |
 | [aws_iam_policy_document.assume_role_policy](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/iam_policy_document) | data source |
@@ -110,7 +143,7 @@ Available targets:
 | <a name="input_function_name"></a> [function\_name](#input\_function\_name) | Unique name for the Lambda Function. | `string` | n/a | yes |
 | <a name="input_handler"></a> [handler](#input\_handler) | The function entrypoint in your code. | `string` | `null` | no |
 | <a name="input_id_length_limit"></a> [id\_length\_limit](#input\_id\_length\_limit) | Limit `id` to this many characters (minimum 6).<br/>Set to `0` for unlimited length.<br/>Set to `null` for keep the existing setting, which defaults to `0`.<br/>Does not affect `id_full`. | `number` | `null` | no |
-| <a name="input_ignore_external_function_updates"></a> [ignore\_external\_function\_updates](#input\_ignore\_external\_function\_updates) | Ignore updates to the Lambda Function executed externally to the Terraform lifecycle. Set this to `true` if you're<br/>  using CodeDeploy, aws CLI or other external tools to update the Lambda Function code." | `bool` | `false` | no |
+| <a name="input_ignore_external_function_updates"></a> [ignore\_external\_function\_updates](#input\_ignore\_external\_function\_updates) | Ignore changes to the function code made outside Terraform. Creates `aws_lambda_function.external` instead of `aws_lambda_function.this`. Set it when the function is first created; changing it later destroys and recreates the function. See [Code updated outside Terraform](#code-updated-outside-terraform) | `bool` | `false` | no |
 | <a name="input_image_config"></a> [image\_config](#input\_image\_config) | The Lambda OCI [image configurations](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/lambda_function#image_config)<br/>  block with three (optional) arguments:<br/>  - *entry\_point* - The ENTRYPOINT for the docker image (type `list(string)`).<br/>  - *command* - The CMD for the docker image (type `list(string)`).<br/>  - *working\_directory* - The working directory for the docker image (type `string`). | `any` | `{}` | no |
 | <a name="input_image_uri"></a> [image\_uri](#input\_image\_uri) | The ECR image URI containing the function's deployment package. Conflicts with filename, s3\_bucket, s3\_key, and s3\_object\_version. | `string` | `null` | no |
 | <a name="input_kms_key_arn"></a> [kms\_key\_arn](#input\_kms\_key\_arn) | Amazon Resource Name (ARN) of the AWS Key Management Service (KMS) key that is used to encrypt environment variables.<br/>  If this configuration is not provided when environment variables are in use, AWS Lambda uses a default service key.<br/>  If this configuration is provided when environment variables are not in use, the AWS Lambda API does not save this<br/>  configuration and Terraform will show a perpetual difference of adding the key. To fix the perpetual difference,<br/>  remove this configuration. | `string` | `""` | no |

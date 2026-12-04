@@ -97,8 +97,12 @@ variable "function_name" {
 
 variable "ignore_external_function_updates" {
   description = <<EOF
-  Ignore updates to the Lambda Function executed externally to the Terraform lifecycle. Set this to `true` if you're
-  using CodeDeploy, aws CLI or other external tools to update the Lambda Function code."
+  Ignore changes to the function code made outside Terraform (console, AWS CLI, CodeDeploy or an application pipeline).
+  When `true`, the function is created as `aws_lambda_function.external` with `ignore_changes` on `filename`,
+  `source_code_hash`, `s3_bucket`, `s3_key`, `s3_object_version` and `image_uri`, so `filename` (or the S3 / image
+  source) is used only when the function is first created and later code changes are neither detected nor reverted.
+  When `false` (the default), the function is `aws_lambda_function.this` and Terraform manages the code.
+  Changing this value on a deployed function destroys and recreates the function, so set it when you first create it.
   EOF
   default     = false
   type        = bool
