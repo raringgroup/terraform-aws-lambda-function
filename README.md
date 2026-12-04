@@ -25,19 +25,59 @@ See [`examples/`](examples/) for complete, runnable configurations:
 
 - [`examples/complete`](examples/complete) - complete example of using this module with a zip file.
 - [`examples/docker-image`](examples/docker-image) - example of deploying from a docker image.
+- [`examples/external-updates`](examples/external-updates) - placeholder zip with `ignore_external_function_updates = true`, code deployed outside Terraform.
 
-Automated tests of the complete example use [bats](https://github.com/bats-core/bats-core) and [Terratest](https://github.com/gruntwork-io/terratest) (which test and deploy the example on AWS); see [test](test).
+## Optional features
+
+| Input | What it does |
+|-------|--------------|
+| `dead_letter_config_target_arn` | Sends failed asynchronous invocations to an SNS topic or SQS queue. Grant the function role `sns:Publish` or `sqs:SendMessage` on it (for example with `inline_iam_policy`). |
+| `ephemeral_storage_size` | Sets `/tmp` size in MB (512 to 10240). |
+| `invoke_function_permissions` | Creates `aws_lambda_permission` resources so external services (EventBridge, SNS, S3, ...) can invoke the function. |
+| `permissions_boundary` | Sets a permissions boundary on the function role. |
+| `custom_iam_policy_arns` | Attaches extra managed policies to the function role. |
+| `inline_iam_policy` | Attaches an inline policy document to the function role. |
+| `iam_policy_description` | Description of the SSM read policy. |
+
+These work the same with `ignore_external_function_updates` true or false.
+
+## Code updated outside Terraform
+
+By default Terraform manages the function code (`filename`, `source_code_hash`, `s3_*`, `image_uri`) and reverts code that was changed in the console, with the AWS CLI or by an application pipeline.
+
+Set `ignore_external_function_updates = true` to leave the code to those tools:
+
+```hcl
+module "lambda" {
+  source = "git::https://github.com/raringgroup/terraform-aws-lambda-function.git?ref=v0.1.0"
+
+  context = module.context.self
+
+  ignore_external_function_updates = true
+
+  filename      = "placeholder.zip" # used only when the function is first created
+  function_name = "my-function"
+  handler       = "handler.handler"
+  runtime       = "nodejs22.x"
+}
+```
+
+How it works: `lifecycle { ignore_changes }` cannot be conditional, so the module declares the function twice and creates exactly one of them.
+
+| `ignore_external_function_updates` | Resource | Code changes |
+|---|---|---|
+| `false` (default) | `aws_lambda_function.this` | Managed and reverted by Terraform |
+| `true` | `aws_lambda_function.external` | `filename`, `source_code_hash`, `s3_bucket`, `s3_key`, `s3_object_version` and `image_uri` are ignored after creation |
+
+- **Set it at first creation.** The two resources have different addresses, so changing the flag on a deployed function destroys the function and creates it again (new ARN history, event sources and permissions that reference the old function are affected). The module does not use `moved` blocks, because the move would be conditional.
+- **With the flag `true`, the `filename` (or S3 object, or image) is used only on first creation.** Use a placeholder package and deploy the real code from your pipeline, for example `aws lambda update-function-code --function-name <name> --zip-file fileb://app.zip`.
+- All other arguments (memory, timeout, environment, VPC, ...) are still managed by Terraform in both modes.
+- The outputs (`arn`, `invoke_arn`, `function_name`, `qualified_arn`) are the same in both modes.
 
 ## Makefile Targets
 
 ```text
-Available targets:
-
-  help                                Help screen
-  help/all                            Display help for all targets
-  help/short                          This help short screen
-  lint                                Lint terraform code
-
+make lint    terraform fmt -check, init -backend=false and validate
 ```
 
 ## Requirements, providers, inputs, outputs
@@ -49,19 +89,19 @@ Available targets:
 | Name | Version |
 |------|---------|
 | <a name="requirement_terraform"></a> [terraform](#requirement\_terraform) | >= 1.0 |
-| <a name="requirement_aws"></a> [aws](#requirement\_aws) | >= 3.0 |
+| <a name="requirement_aws"></a> [aws](#requirement\_aws) | >= 4.8.0 |
 
 ### Providers
 
 | Name | Version |
 |------|---------|
-| <a name="provider_aws"></a> [aws](#provider\_aws) | >= 3.0 |
+| <a name="provider_aws"></a> [aws](#provider\_aws) | >= 4.8.0 |
 
 ### Modules
 
 | Name | Source | Version |
 |------|--------|---------|
-| <a name="module_context"></a> [context](#module\_context) | git::https://github.com/raringgroup/terraform-null-context.git | v0.1.0 |
+| <a name="module_context"></a> [context](#module\_context) | git::https://github.com/raringgroup/terraform-null-context.git | v1.0.0 |
 
 ### Resources
 
@@ -71,12 +111,16 @@ Available targets:
 | [aws_iam_policy.ssm](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/iam_policy) | resource |
 | [aws_iam_policy.this](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/iam_policy) | resource |
 | [aws_iam_role.this](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/iam_role) | resource |
+| [aws_iam_role_policy.inline](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/iam_role_policy) | resource |
 | [aws_iam_role_policy_attachment.cloudwatch_insights](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/iam_role_policy_attachment) | resource |
+| [aws_iam_role_policy_attachment.custom](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/iam_role_policy_attachment) | resource |
 | [aws_iam_role_policy_attachment.ssm](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/iam_role_policy_attachment) | resource |
 | [aws_iam_role_policy_attachment.this](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/iam_role_policy_attachment) | resource |
 | [aws_iam_role_policy_attachment.vpc_access](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/iam_role_policy_attachment) | resource |
 | [aws_iam_role_policy_attachment.xray](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/iam_role_policy_attachment) | resource |
+| [aws_lambda_function.external](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/lambda_function) | resource |
 | [aws_lambda_function.this](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/lambda_function) | resource |
+| [aws_lambda_permission.invoke_function](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/lambda_permission) | resource |
 | [aws_caller_identity.current](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/caller_identity) | data source |
 | [aws_iam_policy_document.assume_role_policy](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/iam_policy_document) | data source |
 | [aws_iam_policy_document.ssm](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/iam_policy_document) | data source |
@@ -91,28 +135,31 @@ Available targets:
 | <a name="input_additional_tag_map"></a> [additional\_tag\_map](#input\_additional\_tag\_map) | Additional key-value pairs to add to each map in `tags_as_list_of_maps`. Not added to `tags` or `id`.<br/>This is for some rare cases where resources want additional configuration of tags<br/>and therefore take a list of maps with tag key, value, and additional configuration. | `map(string)` | `{}` | no |
 | <a name="input_architectures"></a> [architectures](#input\_architectures) | Instruction set architecture for your Lambda function. Valid values are ["x86\_64"] and ["arm64"].<br/>    Default is ["x86\_64"]. Removing this attribute, function's architecture stay the same. | `list(string)` | `null` | no |
 | <a name="input_attributes"></a> [attributes](#input\_attributes) | ID element. Additional attributes (e.g. `workers` or `cluster`) to add to `id`,<br/>in the order they appear in the list. New attributes are appended to the<br/>end of the list. The elements of the list are joined by the `delimiter`<br/>and treated as a single ID element. | `list(string)` | `[]` | no |
-| <a name="input_cloudwatch_event_rules"></a> [cloudwatch\_event\_rules](#input\_cloudwatch\_event\_rules) | Creates EventBridge (CloudWatch Events) rules for invoking the Lambda Function along with the required permissions. | `map(any)` | `{}` | no |
 | <a name="input_cloudwatch_lambda_insights_enabled"></a> [cloudwatch\_lambda\_insights\_enabled](#input\_cloudwatch\_lambda\_insights\_enabled) | Enable CloudWatch Lambda Insights for the Lambda Function. | `bool` | `false` | no |
-| <a name="input_cloudwatch_log_subscription_filters"></a> [cloudwatch\_log\_subscription\_filters](#input\_cloudwatch\_log\_subscription\_filters) | CloudWatch Logs subscription filter resources. Currently supports only Lambda functions as destinations. | `map(any)` | `{}` | no |
 | <a name="input_cloudwatch_logs_kms_key_arn"></a> [cloudwatch\_logs\_kms\_key\_arn](#input\_cloudwatch\_logs\_kms\_key\_arn) | The ARN of the KMS Key to use when encrypting log data. | `string` | `null` | no |
 | <a name="input_cloudwatch_logs_retention_in_days"></a> [cloudwatch\_logs\_retention\_in\_days](#input\_cloudwatch\_logs\_retention\_in\_days) | Specifies the number of days you want to retain log events in the specified log group. Possible values are:<br/>  1, 3, 5, 7, 14, 30, 60, 90, 120, 150, 180, 365, 400, 545, 731, 1827, 3653, and 0. If you select 0, the events in the<br/>  log group are always retained and never expire. | `number` | `null` | no |
 | <a name="input_context"></a> [context](#input\_context) | Single object for setting entire context at once.<br/>See description of individual variables for details.<br/>Leave string and numeric variables as `null` to use default value.<br/>Individual variable settings (non-null) override settings in context object,<br/>except for attributes, tags, and additional\_tag\_map, which are merged. | `any` | <pre>{<br/>  "additional_tag_map": {},<br/>  "attributes": [],<br/>  "delimiter": null,<br/>  "descriptor_formats": {},<br/>  "dns_name_format": null,<br/>  "domain_name": null,<br/>  "enabled": true,<br/>  "environment": null,<br/>  "id_length_limit": null,<br/>  "label_key_case": null,<br/>  "label_order": [],<br/>  "label_value_case": null,<br/>  "labels_as_tags": [<br/>    "unset"<br/>  ],<br/>  "name": null,<br/>  "namespace": null,<br/>  "project": null,<br/>  "regex_replace_chars": null,<br/>  "region": null,<br/>  "stage": null,<br/>  "tags": {},<br/>  "tenant": null<br/>}</pre> | no |
+| <a name="input_custom_iam_policy_arns"></a> [custom\_iam\_policy\_arns](#input\_custom\_iam\_policy\_arns) | ARNs of custom IAM policies to attach to the Lambda IAM role. | `set(string)` | `[]` | no |
 | <a name="input_delimiter"></a> [delimiter](#input\_delimiter) | Delimiter to be used between ID elements.<br/>Defaults to `-` (hyphen). Set to `""` to use no delimiter at all. | `string` | `null` | no |
+| <a name="input_dead_letter_config_target_arn"></a> [dead\_letter\_config\_target\_arn](#input\_dead\_letter\_config\_target\_arn) | ARN of an SNS topic or SQS queue to notify when an invocation fails. The function role must be allowed `sns:Publish` or `sqs:SendMessage` on it. | `string` | `null` | no |
 | <a name="input_description"></a> [description](#input\_description) | Description of what the Lambda Function does. | `string` | `null` | no |
 | <a name="input_descriptor_formats"></a> [descriptor\_formats](#input\_descriptor\_formats) | Describe additional descriptors to be output in the `descriptors` output map.<br/>Map of maps. Keys are names of descriptors. Values are maps of the form<br/>`{<br/>   format = string<br/>   labels = list(string)<br/>}`<br/>(Type is `any` so the map values can later be enhanced to provide additional options.)<br/>`format` is a Terraform format string to be passed to the `format()` function.<br/>`labels` is a list of labels, in order, to pass to `format()` function.<br/>Label values will be normalized before being passed to `format()` so they will be<br/>identical to how they appear in `id`.<br/>Default is `{}` (`descriptors` output will be empty). | `any` | `{}` | no |
 | <a name="input_dns_name_format"></a> [dns\_name\_format](#input\_dns\_name\_format) | Format string for dns\_name output.  Default is ${name}.${domain\_name}. | `string` | `null` | no |
 | <a name="input_domain_name"></a> [domain\_name](#input\_domain\_name) | Route53 Zone domain name. | `string` | `null` | no |
 | <a name="input_enabled"></a> [enabled](#input\_enabled) | Set to false to prevent the module from creating any resources | `bool` | `null` | no |
+| <a name="input_ephemeral_storage_size"></a> [ephemeral\_storage\_size](#input\_ephemeral\_storage\_size) | Size of the function ephemeral storage (`/tmp`) in MB, 512 to 10240. Null uses the AWS default. | `number` | `null` | no |
 | <a name="input_environment"></a> [environment](#input\_environment) | ID element. Usually used for region e.g. 'uw2', 'us-west-2', OR role 'prod', 'staging', 'dev', 'UAT' | `string` | `null` | no |
-| <a name="input_event_source_mappings"></a> [event\_source\_mappings](#input\_event\_source\_mappings) | Creates event source mappings to allow the Lambda function to get events from Kinesis, DynamoDB and SQS. The IAM role<br/>  of this Lambda function will be enhanced with necessary minimum permissions to get those events. | `any` | `{}` | no |
 | <a name="input_file_system_config"></a> [file\_system\_config](#input\_file\_system\_config) | Provide EFS file system access point ARN and path where the function can access the file system.<br/>  The path must start with '/mnt/'. | <pre>object({<br/>    local_mount_path = string<br/>    arn              = string<br/>  })</pre> | `null` | no |
 | <a name="input_filename"></a> [filename](#input\_filename) | The path to the function's deployment package within the local filesystem. If defined, The s3\_-prefixed options and image\_uri cannot be used. | `string` | `null` | no |
 | <a name="input_function_name"></a> [function\_name](#input\_function\_name) | Unique name for the Lambda Function. | `string` | n/a | yes |
 | <a name="input_handler"></a> [handler](#input\_handler) | The function entrypoint in your code. | `string` | `null` | no |
+| <a name="input_iam_policy_description"></a> [iam\_policy\_description](#input\_iam\_policy\_description) | Description of the SSM read IAM policy created when `ssm_parameter_names` is set. | `string` | `Provides minimum SSM read permissions.` | no |
 | <a name="input_id_length_limit"></a> [id\_length\_limit](#input\_id\_length\_limit) | Limit `id` to this many characters (minimum 6).<br/>Set to `0` for unlimited length.<br/>Set to `null` for keep the existing setting, which defaults to `0`.<br/>Does not affect `id_full`. | `number` | `null` | no |
-| <a name="input_ignore_external_function_updates"></a> [ignore\_external\_function\_updates](#input\_ignore\_external\_function\_updates) | Ignore updates to the Lambda Function executed externally to the Terraform lifecycle. Set this to `true` if you're<br/>  using CodeDeploy, aws CLI or other external tools to update the Lambda Function code." | `bool` | `false` | no |
+| <a name="input_ignore_external_function_updates"></a> [ignore\_external\_function\_updates](#input\_ignore\_external\_function\_updates) | Ignore changes to the function code made outside Terraform. Creates `aws_lambda_function.external` instead of `aws_lambda_function.this`. Set it when the function is first created; changing it later destroys and recreates the function. See [Code updated outside Terraform](#code-updated-outside-terraform) | `bool` | `false` | no |
 | <a name="input_image_config"></a> [image\_config](#input\_image\_config) | The Lambda OCI [image configurations](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/lambda_function#image_config)<br/>  block with three (optional) arguments:<br/>  - *entry\_point* - The ENTRYPOINT for the docker image (type `list(string)`).<br/>  - *command* - The CMD for the docker image (type `list(string)`).<br/>  - *working\_directory* - The working directory for the docker image (type `string`). | `any` | `{}` | no |
 | <a name="input_image_uri"></a> [image\_uri](#input\_image\_uri) | The ECR image URI containing the function's deployment package. Conflicts with filename, s3\_bucket, s3\_key, and s3\_object\_version. | `string` | `null` | no |
+| <a name="input_inline_iam_policy"></a> [inline\_iam\_policy](#input\_inline\_iam\_policy) | Inline IAM policy document (JSON) to attach to the Lambda IAM role. Null for none. | `string` | `null` | no |
+| <a name="input_invoke_function_permissions"></a> [invoke\_function\_permissions](#input\_invoke\_function\_permissions) | External sources allowed to invoke the function (`lambda:InvokeFunction`). Only `principal` and `source_arn` are exposed. | `list(object({ principal = string, source_arn = string }))` | `[]` | no |
 | <a name="input_kms_key_arn"></a> [kms\_key\_arn](#input\_kms\_key\_arn) | Amazon Resource Name (ARN) of the AWS Key Management Service (KMS) key that is used to encrypt environment variables.<br/>  If this configuration is not provided when environment variables are in use, AWS Lambda uses a default service key.<br/>  If this configuration is provided when environment variables are not in use, the AWS Lambda API does not save this<br/>  configuration and Terraform will show a perpetual difference of adding the key. To fix the perpetual difference,<br/>  remove this configuration. | `string` | `""` | no |
 | <a name="input_label_key_case"></a> [label\_key\_case](#input\_label\_key\_case) | Controls the letter case of the `tags` keys (label names) for tags generated by this module.<br/>Does not affect keys of tags passed in via the `tags` input.<br/>Possible values: `lower`, `title`, `upper`.<br/>Default value: `title`. | `string` | `null` | no |
 | <a name="input_label_order"></a> [label\_order](#input\_label\_order) | The order in which the labels (ID elements) appear in the `id`.<br/>Defaults to ["namespace", "environment", "stage", "name", "attributes"].<br/>You can omit any of the 6 labels ("tenant" is the 6th), but at least one must be present. | `list(string)` | `null` | no |
@@ -126,6 +173,7 @@ Available targets:
 | <a name="input_name"></a> [name](#input\_name) | ID element. Usually the component or solution name, e.g. 'app' or 'jenkins'.<br/>This is the only ID element not also included as a `tag`.<br/>The "name" tag is set to the full `id` string. There is no tag with the value of the `name` input. | `string` | `null` | no |
 | <a name="input_namespace"></a> [namespace](#input\_namespace) | ID element. Usually an abbreviation of your organization name, e.g. 'eg' or 'cp', to help ensure generated IDs are globally unique | `string` | `null` | no |
 | <a name="input_package_type"></a> [package\_type](#input\_package\_type) | The Lambda deployment package type. Valid values are Zip and Image. | `string` | `"Zip"` | no |
+| <a name="input_permissions_boundary"></a> [permissions\_boundary](#input\_permissions\_boundary) | ARN of the permissions boundary policy for the Lambda IAM role. Empty or null for none. | `string` | `` | no |
 | <a name="input_project"></a> [project](#input\_project) | project name | `string` | `null` | no |
 | <a name="input_publish"></a> [publish](#input\_publish) | Whether to publish creation/change as new Lambda Function Version. | `bool` | `false` | no |
 | <a name="input_regex_replace_chars"></a> [regex\_replace\_chars](#input\_regex\_replace\_chars) | Terraform regular expression (regex) string.<br/>Characters matching the regex will be removed from the ID elements.<br/>If not set, `"/[^a-zA-Z0-9-]/"` is used to remove all characters other than hyphens, letters and digits. | `string` | `null` | no |
@@ -136,7 +184,6 @@ Available targets:
 | <a name="input_s3_bucket"></a> [s3\_bucket](#input\_s3\_bucket) | The S3 bucket location containing the function's deployment package. Conflicts with filename and image\_uri.<br/>  This bucket must reside in the same AWS region where you are creating the Lambda function. | `string` | `null` | no |
 | <a name="input_s3_key"></a> [s3\_key](#input\_s3\_key) | The S3 key of an object containing the function's deployment package. Conflicts with filename and image\_uri. | `string` | `null` | no |
 | <a name="input_s3_object_version"></a> [s3\_object\_version](#input\_s3\_object\_version) | The object version containing the function's deployment package. Conflicts with filename and image\_uri. | `string` | `null` | no |
-| <a name="input_sns_subscriptions"></a> [sns\_subscriptions](#input\_sns\_subscriptions) | Creates subscriptions to SNS topics which trigger the Lambda Function. Required Lambda invocation permissions will be generated. | `map(any)` | `{}` | no |
 | <a name="input_source_code_hash"></a> [source\_code\_hash](#input\_source\_code\_hash) | Used to trigger updates. Must be set to a base64-encoded SHA256 hash of the package file specified with either<br/>  filename or s3\_key. The usual way to set this is filebase64sha256('file.zip') where 'file.zip' is the local filename<br/>  of the lambda function source archive. | `string` | `""` | no |
 | <a name="input_ssm_parameter_names"></a> [ssm\_parameter\_names](#input\_ssm\_parameter\_names) | List of AWS Systems Manager Parameter Store parameter names. The IAM role of this Lambda function will be enhanced<br/>  with read permissions for those parameters. Parameters must start with a forward slash and can be encrypted with the<br/>  default KMS key. | `list(string)` | `null` | no |
 | <a name="input_stage"></a> [stage](#input\_stage) | ID element. Usually used to indicate role, e.g. 'prod', 'staging', 'source', 'build', 'test', 'deploy', 'release' | `string` | `null` | no |
@@ -152,14 +199,25 @@ Available targets:
 |------|-------------|
 | <a name="output_arn"></a> [arn](#output\_arn) | ARN of the lambda function |
 | <a name="output_cloudwatch_log_group"></a> [cloudwatch\_log\_group](#output\_cloudwatch\_log\_group) | The Name of the lambda function's log group |
+| <a name="output_cloudwatch_log_group_name"></a> [cloudwatch\_log\_group\_name](#output\_cloudwatch\_log\_group\_name) | The Name of the lambda function's log group (same value as `cloudwatch_log_group`, named as in upstream) |
 | <a name="output_function_name"></a> [function\_name](#output\_function\_name) | Function Name of the lambda function |
-| <a name="output_invoke_arn"></a> [invoke\_arn](#output\_invoke\_arn) | Inkoke ARN of the lambda function |
+| <a name="output_invoke_arn"></a> [invoke\_arn](#output\_invoke\_arn) | Invoke ARN of the lambda function |
 | <a name="output_qualified_arn"></a> [qualified\_arn](#output\_qualified\_arn) | ARN identifying your Lambda Function Version (if versioning is enabled via publish = true) |
 | <a name="output_role_arn"></a> [role\_arn](#output\_role\_arn) | ARN of the lambda function IAM Role |
 | <a name="output_role_name"></a> [role\_name](#output\_role\_name) | The Name of the lambda function IAM Role |
 | <a name="output_self"></a> [self](#output\_self) | n/a |
 
 <!-- END_TF_DOCS -->
+
+## Upgrade notes
+
+Behaviour fixes in this release. Review the plan before applying:
+
+- **VPC and X-Ray policies:** `AWSLambdaVPCAccessExecutionRole` is now attached when `vpc_config` is set (it was attached when it was not), and `AWSXRayDaemonWriteAccess` when `tracing_config_mode` is set (it was attached when it was not). Functions without VPC or tracing lose those attachments; functions with them gain them.
+- **Function tags:** the function now carries the context tags (`module.context.tags`, which include the `tags` input). Before, only the `tags` input was applied.
+- **Removed inputs:** `cloudwatch_event_rules`, `cloudwatch_log_subscription_filters`, `event_source_mappings` and `sns_subscriptions` were declared but never used. Remove them from your module call if you pass them, otherwise Terraform fails with "unsupported argument".
+- **Provider:** the AWS provider minimum is now `4.8.0` (was `3.0`), the first version with the Lambda `ephemeral_storage` block.
+- **Lambda@Edge:** with `lambda_at_edge = true` the role trusts both `lambda.amazonaws.com` and `edgelambda.amazonaws.com` (it trusted only the edge principal), and the function is always published.
 
 ## Versioning
 
